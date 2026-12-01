@@ -1,4 +1,6 @@
 /* ===== ประกาศราคาออมทอง (Gold Saving Daily) Component =====
+   2 แท็บ: "ประกาศราคาวันนี้" (เดิม) และ "รายการซื้อย้อนหลัง" (ราคาที่ซื้อแต่ละวัน เลือกเดือนย้อนหลังได้)
+   ยอดออมใช้ร่วมกันทั้งสองแท็บ · ลิงก์ที่ลงท้าย #history เปิดแท็บย้อนหลังทันที
    หัวประกาศ = "วันที่ · เวลา" บรรทัดเดียว เป็นตัวใหญ่สุดของ component
    ไม่มีแถบสถานะและไม่มีชิปบอกสถานะ — วันที่ของ record ที่ขึ้นหัวคือตัวบอกเอง
 
@@ -34,8 +36,18 @@
         customLabel: CFG.customLabel || 'กรอกยอดออมของคุณ',
         footNote: CFG.footNote || 'คำนวณจากราคาปิดที่บันทึกล่าสุด ณ เวลา 17:00 น.',
         errorText: CFG.errorText || 'ยังโหลดราคาประกาศไม่ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง',
-        noPriceText: CFG.noPriceText || 'ยังไม่มีราคาที่บันทึก'
+        noPriceText: CFG.noPriceText || 'ยังไม่มีราคาที่บันทึก',
+        // แท็บ "รายการซื้อย้อนหลัง"
+        tabNow: CFG.tabNow || 'ประกาศราคาวันนี้',
+        tabNowSub: CFG.tabNowSub || 'ราคาและแผนออมรายเดือน',
+        tabHist: CFG.tabHist || 'รายการซื้อย้อนหลัง',
+        tabHistSub: CFG.tabHistSub || 'ราคาที่ซื้อแต่ละวัน'
     };
+
+    // แท็บรายการซื้อย้อนหลัง — history:false = ปิดทั้งแท็บ (component กลับเป็นประกาศอย่างเดียว)
+    var HISTORY_ON = CFG.history !== false;
+    // เดือนแรกที่ระบบเริ่มบันทึกราคาปิด — เดือนก่อนหน้านี้ไม่มีข้อมูลให้เลือก
+    var HISTORY_START = CFG.historyStartMonth || '2026-09';
 
     var TH_MONTH = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
                     'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -47,8 +59,18 @@
         ctx: null,       // ผลจาก /gold-saving
         monthly: null,   // ผลคำนวณทั้งหมดจาก /gold-saving/monthly
         amount: 0,
-        loaded: false
+        loaded: false,
+        tab: 'now',      // 'now' | 'hist'
+        hist: {
+            months: [],  // ['2026-12', '2026-11', ...] เดือนล่าสุดก่อน
+            month: null, // เดือนที่เลือกอยู่
+            data: null,  // ผลจาก /monthly?month= ของเดือน+ยอดที่เลือก
+            cache: {},   // key = month|amount
+            error: false,
+            reqId: 0
+        }
     };
+    var histLoadTimer = null;
     var monthlyLoadTimer = null;
     var monthlyRequestId = 0;
     state.amount = parseAmount(CFG.defaultAmount == null ? 3000 : CFG.defaultAmount) || 3000;
@@ -87,6 +109,19 @@
         return n == null ? '—' : Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
     function gold(n) { return n == null ? '—' : Number(n).toFixed(6); }
+    // น้ำหนักทองรายวันจาก API มี 8 ตำแหน่ง — แสดง 6 ตำแหน่งแบบตัดทิ้ง ตามกติกาธุรกิจ (ไม่ปัดขึ้น)
+    function gold6(n) { return n == null ? '—' : (Math.trunc(Number(n) * 1e6) / 1e6).toFixed(6); }
+    // "จ. 2 พ.ย." สำหรับแถวรายการรายวัน
+    var TH_DAY_ABBR = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+    function thDayShort(iso) {
+        var p = iso.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+        return TH_DAY_ABBR[d.getUTCDay()] + ' ' + (+p[2]) + ' ' + TH_MONTH_ABBR[+p[1] - 1];
+    }
+    function prevMonth(m) {
+        var p = m.split('-'), y = +p[0], mo = +p[1] - 1;
+        if (mo < 1) { mo = 12; y--; }
+        return y + '-' + (mo < 10 ? '0' : '') + mo;
+    }
     function truncateGoldFromCents(amountCents, selling) {
         var scale = 1000000;
         return Math.trunc(amountCents * scale / (selling * 100)) / scale;
@@ -172,8 +207,21 @@
             '</tr>';
     }
 
+    function tabsMarkup() {
+        if (!HISTORY_ON) return '';
+        return '<div class="gsd-tabs" role="tablist">' +
+            '<button type="button" role="tab" id="gsdTabNow" aria-controls="gsdPanelNow" aria-selected="true">' +
+                esc(TEXT.tabNow) + '<small>' + esc(TEXT.tabNowSub) + '</small></button>' +
+            '<button type="button" role="tab" id="gsdTabHist" aria-controls="gsdPanelHist" aria-selected="false" tabindex="-1">' +
+                esc(TEXT.tabHist) + '<small>' + esc(TEXT.tabHistSub) + '</small></button>' +
+        '</div>';
+    }
+    function ctaText() { return 'ดูรายการซื้อย้อนหลังของยอด ' + money(state.amount) + ' บาท/เดือน →'; }
+
     function markup() {
         return '<div class="gsd-container gsd-loading">' +
+            tabsMarkup() +
+            '<div id="gsdPanelNow"' + (HISTORY_ON ? ' role="tabpanel" aria-labelledby="gsdTabNow"' : '') + '>' +
             '<div class="gsd-head">' +
                 '<h2 class="gsd-title">' +
                     '<span class="gsd-t1">' + goldWord(TEXT.titleTop, TEXT.goldWord) + '</span>' +
@@ -240,6 +288,9 @@
                 }).join('') + '</div>' +
                 '<p class="gsd-custom-help" id="gsdHelp">ผลคำนวณแสดงในแถว “ยอดของคุณ” ในตารางด้านบน</p>' +
             '</div>' +
+            (HISTORY_ON ? '<button type="button" class="gsd-cta" id="gsdCta">' + ctaText() + '</button>' : '') +
+            '</div>' +
+            (HISTORY_ON ? '<div id="gsdPanelHist" class="gsd-hist" role="tabpanel" aria-labelledby="gsdTabHist" hidden></div>' : '') +
         '</div>';
     }
 
@@ -349,6 +400,186 @@
         container.classList.remove('gsd-loading');
     }
 
+    /* ================= แท็บรายการซื้อย้อนหลัง ================= */
+    // ข้อมูลรายวันมาจาก daily_purchases ของ /monthly?month= — ไม่คำนวณซ้ำที่ client
+    // "วันนี้" และ "เดือนปัจจุบัน" ใช้ requested_date ของ API ไม่ใช้นาฬิกาเครื่องผู้ใช้
+
+    function today() { return state.ctx ? state.ctx.requested_date : null; }
+    function isFuture(row) { return row.status === 'pending' && today() && row.date > today(); }
+
+    var HIST_LABEL = {
+        today: 'วันนี้ · รอราคาปิด ' + FIXED_PRICE_TIME,
+        pending: 'รอซื้อ',
+        missing: 'ไม่มีราคาบันทึก'
+    };
+    function histKind(row) {
+        if (row.status === 'purchased') return 'purchased';
+        if (row.date === today()) return 'today';
+        return row.status === 'missing' ? 'missing' : 'pending';
+    }
+
+    function histMonths() {
+        var t = today();
+        if (!t) return [];
+        var out = [], m = t.slice(0, 7);
+        while (m >= HISTORY_START && out.length < 120) { out.push(m); m = prevMonth(m); }
+        return out;
+    }
+
+    function renderHist() {
+        var panel = $('gsdPanelHist');
+        if (!panel) return;
+        var h = state.hist, d = h.data;
+        var head = '<div class="gsd-head gsd-h-head">' +
+            '<h3 class="gsd-h-title">รายการ<em class="gsd-gw">ซื้อทอง</em>รายวัน</h3>' +
+            '<p class="gsd-h-sub">ออมเดือนละ ' + money(state.amount) + ' บาท' +
+                (d ? ' · ซื้อวันละ ' + num2(d.initial_daily_amount) + ' บาท' : '') + '</p>' +
+            '<div class="gsd-rule"></div></div>';
+
+        if (!h.months.length || (!d && !h.error)) {
+            panel.innerHTML = head + '<p class="gsd-h-empty">กำลังโหลดรายการ…</p>';
+            return;
+        }
+        if (!d) {
+            panel.innerHTML = head + '<p class="gsd-h-empty">' + esc(TEXT.errorText) + '</p>';
+            return;
+        }
+
+        var isCurrent = h.month === h.months[0];
+        var opts = h.months.map(function (m, i) {
+            return '<option value="' + m + '"' + (m === h.month ? ' selected' : '') + '>' +
+                thMonthYear(m) + (i === 0 ? ' (เดือนปัจจุบัน)' : '') + '</option>';
+        }).join('');
+
+        // วันอนาคตของเดือนปัจจุบันไม่แสดงเป็นแถว (มีแต่ขีด) — สรุปเป็นบรรทัดเดียว
+        var all = d.daily_purchases || [];
+        var rows = all.filter(function (r) { return !isFuture(r); });
+        var future = all.length - rows.length;
+        if (isCurrent) rows.reverse();      // เดือนปัจจุบัน: วันล่าสุดก่อน
+
+        var uneven = false;
+        var body = rows.map(function (r) {
+            var k = histKind(r), off = k !== 'purchased';
+            if (!off && d.initial_daily_amount != null && r.purchase_amount !== d.initial_daily_amount) uneven = true;
+            return '<tr class="' + (off ? 'gsd-h-off' : '') + (k === 'today' ? ' gsd-h-today' : '') + '">' +
+                '<td>' + thDayShort(r.date) + (off ? '<small>' + HIST_LABEL[k] + '</small>' : '') + '</td>' +
+                '<td class="gsd-num">' + money(r.selling_price) + '</td>' +
+                '<td class="gsd-num">' + (off ? '—' : num2(r.purchase_amount)) + '</td>' +
+                '<td class="gsd-num gsd-h-g">' + gold6(r.gold_baht) + '</td>' +
+                '<td class="gsd-num">' + (off ? '—' : gold6(r.cumulative_gold_baht)) + '</td></tr>';
+        }).join('');
+
+        var note = '';
+        if (future) {
+            note = '<p class="gsd-h-future">อีก ' + future + ' วันทำการรอซื้อในเดือนนี้' +
+                (d.purchased_days === 0 && h.months.length > 1
+                    ? ' · <a href="#" data-goto="' + h.months[1] + '">ดูเดือน' + thMonthYear(h.months[1]) + '</a>' : '') +
+                '</p>';
+        }
+
+        panel.innerHTML = head +
+            '<div class="gsd-h-pick"><label for="gsdMonth">เลือกเดือน</label>' +
+                '<select id="gsdMonth">' + opts + '</select></div>' +
+            '<div class="gsd-h-sum">' +
+                '<div><small>ซื้อแล้ว</small><b class="gsd-num">' + d.purchased_days + '/' + d.eligible_purchase_days + '</b><small>วัน</small></div>' +
+                '<div><small>ราคาเฉลี่ยที่ซื้อ</small><b class="gsd-num">' +
+                    (d.average_cost_per_baht ? money(Math.round(d.average_cost_per_baht)) : '—') + '</b></div>' +
+                '<div><small>ทองสะสม (บาททอง)</small><b class="gsd-num">' + gold6(d.total_gold_baht) + '</b></div>' +
+            '</div>' +
+            '<div class="gsd-table gsd-h-table"><table>' +
+                '<thead><tr><th>วันที่</th><th>ราคาขายออก<br>(บาท/บาททอง)</th><th>ซื้อ<br>(บาท)</th>' +
+                    '<th>ทองที่ได้<br>(บาททอง)</th><th>สะสม<br>(บาททอง)</th></tr></thead>' +
+                '<tbody>' + body + '</tbody>' +
+                '<tfoot><tr><td>รวม ' + d.purchased_days + ' วัน</td><td></td>' +
+                    '<td class="gsd-num">' + num2(d.invested_amount) + '</td>' +
+                    '<td class="gsd-num">' + gold6(d.total_gold_baht) + '</td><td></td></tr></tfoot>' +
+            '</table></div>' +
+            note +
+            '<p class="gsd-foot-note gsd-h-foot">ราคาที่ใช้ = ราคาขายออกที่บันทึก ณ ' + FIXED_PRICE_TIME + ' น. ของแต่ละวัน · ' +
+                d.eligible_purchase_days + ' วันทำการในเดือน' + thMonthYear(h.month) +
+                '<br>ทองที่ได้ตัดทศนิยม 6 ตำแหน่ง' +
+                (uneven ? ' · วันสุดท้ายของเดือนรวมเศษสตางค์ที่เหลือ ยอดรวมจึงเท่ากับยอดออมพอดี' : '') + '</p>' +
+            '<p class="gsd-h-amt">คำนวณจากยอดออม <b>' + money(state.amount) + '</b> บาท/เดือน · ' +
+                '<a href="#" id="gsdEditAmt">เปลี่ยนยอดออม</a></p>';
+    }
+
+    function loadHist(month) {
+        var h = state.hist;
+        if (!month) return;
+        h.month = month;
+        var key = month + '|' + state.amount;
+        if (h.cache[key]) { h.data = h.cache[key]; h.error = false; renderHist(); return; }
+        var reqId = ++h.reqId;
+        var panel = $('gsdPanelHist');
+        if (panel) panel.classList.add('gsd-h-busy');
+        getJSON(MONTHLY_URL + '?month=' + encodeURIComponent(month) + '&amount=' + encodeURIComponent(state.amount))
+            .then(function (d) {
+                h.cache[key] = d;
+                if (reqId !== h.reqId) return;
+                h.data = d; h.error = false;
+            })
+            .catch(function (e) {
+                console.warn('[gold-saving-daily] โหลดรายการย้อนหลังไม่สำเร็จ:', e.message);
+                if (reqId !== h.reqId) return;
+                h.data = null; h.error = true;
+            })
+            .then(function () {
+                if (reqId !== h.reqId) return;
+                if (panel) panel.classList.remove('gsd-h-busy');
+                renderHist();
+            });
+    }
+
+    // เรียกเมื่อ context มาถึง/refresh — สร้างรายการเดือน และล้าง cache เดือนปัจจุบันให้ได้ราคาใหม่
+    function syncHist() {
+        if (!HISTORY_ON || !state.ctx) return;
+        var h = state.hist, months = histMonths();
+        var cur = months[0];
+        Object.keys(h.cache).forEach(function (k) { if (k.indexOf(cur + '|') === 0) delete h.cache[k]; });
+        var monthChanged = months[0] !== h.months[0];
+        h.months = months;
+        if (state.tab !== 'hist') return;
+        if (!h.month || monthChanged) loadHist(months[0]);
+        else if (h.month === cur) loadHist(cur);
+    }
+
+    function queueHistLoad() {
+        if (!HISTORY_ON || !state.hist.month) return;
+        if (histLoadTimer) clearTimeout(histLoadTimer);
+        histLoadTimer = setTimeout(function () { loadHist(state.hist.month); }, 300);
+    }
+
+    function showTab(tab, opts) {
+        if (!HISTORY_ON) return;
+        opts = opts || {};
+        state.tab = tab;
+        var hist = tab === 'hist';
+        $('gsdTabNow').setAttribute('aria-selected', String(!hist));
+        $('gsdTabHist').setAttribute('aria-selected', String(hist));
+        $('gsdTabNow').tabIndex = hist ? -1 : 0;
+        $('gsdTabHist').tabIndex = hist ? 0 : -1;
+        $('gsdPanelNow').hidden = hist;
+        $('gsdPanelHist').hidden = !hist;
+        // ให้ลิงก์ #history เปิดแท็บนี้ได้ — บาง host (data:, sandbox) ห้าม replaceState จึงกันไว้
+        try {
+            history.replaceState(history.state, '', hist ? '#history' : location.pathname + location.search);
+        } catch (e) {}
+        if (hist) {
+            // loadHist ใช้ cache ถ้ามี — refresh ล้าง cache เดือนปัจจุบันไว้แล้ว จึงได้ราคาล่าสุดเสมอ
+            var m = state.hist.month || state.hist.months[0];
+            if (m) loadHist(m); else renderHist();
+        }
+        if (opts.focusAmount) {
+            var inp = $('gsdAmount');
+            inp.scrollIntoView({ block: 'center' });
+            inp.focus();
+            inp.select();
+        } else if (opts.scroll) {
+            var top = document.querySelector('.gsd-container').getBoundingClientRect().top;
+            if (top < 0) window.scrollBy(0, top);
+        }
+    }
+
     /* ================= events ================= */
     function bind() {
         var input = $('gsdAmount');
@@ -372,6 +603,27 @@
             renderUserRow();
             queueMonthlyLoad();
         });
+
+        if (!HISTORY_ON) return;
+        $('gsdTabNow').addEventListener('click', function () { showTab('now', { scroll: true }); });
+        $('gsdTabHist').addEventListener('click', function () { showTab('hist', { scroll: true }); });
+        $('gsdCta').addEventListener('click', function () { showTab('hist', { scroll: true }); });
+        // ลูกศรซ้าย/ขวาสลับแท็บ ตามแบบ tablist มาตรฐาน
+        document.querySelector('.gsd-tabs').addEventListener('keydown', function (e) {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            var tab = e.key === 'ArrowRight' ? 'hist' : 'now';
+            showTab(tab);
+            $(tab === 'hist' ? 'gsdTabHist' : 'gsdTabNow').focus();
+        });
+        var panel = $('gsdPanelHist');
+        panel.addEventListener('change', function (e) {
+            if (e.target.id === 'gsdMonth') loadHist(e.target.value);
+        });
+        panel.addEventListener('click', function (e) {
+            var go = e.target.closest('a[data-goto]');
+            if (go) { e.preventDefault(); loadHist(go.getAttribute('data-goto')); return; }
+            if (e.target.id === 'gsdEditAmt') { e.preventDefault(); showTab('now', { focusAmount: true }); }
+        });
     }
 
     /* ================= data ================= */
@@ -390,6 +642,9 @@
         if (monthlyLoadTimer) clearTimeout(monthlyLoadTimer);
         if (state.amount < 1) return;
         monthlyLoadTimer = setTimeout(loadMonthly, 300);
+        var cta = $('gsdCta');
+        if (cta) cta.textContent = ctaText();
+        queueHistLoad();     // รายการย้อนหลังใช้ยอดเดียวกับแถว "ยอดของคุณ"
     }
 
     function loadMonthly() {
@@ -419,6 +674,7 @@
                 state.monthly = res[1];
             }
             render();
+            syncHist();
         });
     }
 
@@ -429,6 +685,7 @@
         host.innerHTML = markup();
         watchVW();
         bind();
+        if (HISTORY_ON && location.hash === '#history') showTab('hist');
         load();
         if (REFRESH_MS > 0) setInterval(load, REFRESH_MS);
     }

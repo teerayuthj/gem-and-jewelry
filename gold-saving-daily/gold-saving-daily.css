@@ -191,6 +191,85 @@
     margin: 8px 2px 0; text-align: center; font-size: .69em; color: var(--gsd-muted);
 }
 
+/* ---------- แท็บ ประกาศราคาวันนี้ / รายการซื้อย้อนหลัง ---------- */
+.gsd-container .gsd-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 18px;
+    background: #f1f4f9; border-radius: 14px;
+}
+.gsd-container .gsd-tabs button {
+    font-family: inherit; font-size: .94em; font-weight: 500; line-height: 1.25; color: var(--gsd-muted);
+    background: transparent; border: 0; border-radius: 11px; padding: 9px 6px; cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.gsd-container .gsd-tabs button small { display: block; font-size: .76em; font-weight: 400; opacity: .85; }
+.gsd-container .gsd-tabs button[aria-selected="true"] {
+    background: #fff; color: var(--gsd-navy); font-weight: 700; box-shadow: 0 1px 4px rgba(15, 47, 86, .12);
+}
+.gsd-container .gsd-tabs button[aria-selected="true"]::before {
+    content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--gsd-gold); margin-right: 7px; vertical-align: middle;
+}
+.gsd-container .gsd-tabs button:focus-visible { outline: 2px solid var(--gsd-gold); outline-offset: 1px; }
+
+/* ปุ่มชวนไปดูย้อนหลัง ท้ายแท็บประกาศ */
+.gsd-container .gsd-cta {
+    display: block; width: 100%; margin-top: 14px; padding: 11px; cursor: pointer;
+    font-family: inherit; font-size: .9em; font-weight: 600; color: var(--gsd-navy);
+    background: #fff; border: 1.5px solid var(--gsd-navy); border-radius: 14px;
+    transition: background .15s, color .15s;
+}
+.gsd-container .gsd-cta:hover { background: var(--gsd-navy); color: #fff; }
+
+/* ---------- แท็บรายการซื้อย้อนหลัง ---------- */
+.gsd-container .gsd-hist { transition: opacity .15s; }
+.gsd-container .gsd-hist.gsd-h-busy { opacity: .45; pointer-events: none; }
+.gsd-container .gsd-h-title { margin: 0 0 2px; font-size: 1.3em; font-weight: 700; color: var(--gsd-navy); line-height: 1.3; }
+.gsd-container .gsd-h-sub { margin: 0; font-size: .88em; color: #46617f; }
+.gsd-container .gsd-h-empty { text-align: center; color: var(--gsd-muted); font-size: .88em; padding: 22px 0; margin: 0; }
+
+.gsd-container .gsd-h-pick { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 12px; }
+.gsd-container .gsd-h-pick label { font-size: .84em; color: var(--gsd-muted); }
+.gsd-container .gsd-h-pick select {
+    font-family: inherit; font-size: .95em; font-weight: 600; color: var(--gsd-navy); cursor: pointer;
+    border: 1.5px solid var(--gsd-gold); border-radius: 12px; padding: 7px 34px 7px 14px;
+    -webkit-appearance: none; appearance: none; background-color: var(--gsd-gold-soft);
+    background-image: linear-gradient(45deg, transparent 50%, var(--gsd-navy) 50%),
+                      linear-gradient(135deg, var(--gsd-navy) 50%, transparent 50%);
+    background-position: calc(100% - 17px) 55%, calc(100% - 12px) 55%;
+    background-size: 5px 5px; background-repeat: no-repeat;
+}
+.gsd-container .gsd-h-pick select:focus { outline: 2px solid var(--gsd-gold); outline-offset: 1px; }
+
+.gsd-container .gsd-h-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.gsd-container .gsd-h-sum div {
+    border: 1px solid var(--gsd-line); border-radius: 12px; padding: 8px 6px; text-align: center; line-height: 1.3;
+}
+.gsd-container .gsd-h-sum small { display: block; font-size: .68em; color: var(--gsd-muted); }
+.gsd-container .gsd-h-sum b { display: block; font-size: 1em; color: var(--gsd-navy); }
+
+/* ตารางรายวัน — สืบสไตล์ .gsd-table แล้วปรับเฉพาะส่วนที่ต่าง */
+.gsd-container .gsd-h-table th { background: #f8fafc; }
+.gsd-container .gsd-h-table td:first-child { white-space: nowrap; }
+.gsd-container .gsd-h-table td:first-child small {
+    display: block; font-size: .78em; font-weight: 400; color: var(--gsd-muted); white-space: normal;
+}
+.gsd-container .gsd-h-table .gsd-h-g { color: var(--gsd-navy); font-weight: 600; }
+.gsd-container .gsd-h-table tr.gsd-h-off td { color: var(--gsd-off); font-weight: 400; }
+.gsd-container .gsd-h-table tr.gsd-h-today td { background: var(--gsd-gold-soft); }
+.gsd-container .gsd-h-table tfoot td {
+    background: var(--gsd-navy); color: #fff !important; font-weight: 600; border-bottom: 0;
+}
+
+.gsd-container .gsd-h-future { text-align: center; font-size: .76em; color: var(--gsd-muted); margin: 10px 0 0; }
+.gsd-container .gsd-h-future a,
+.gsd-container .gsd-h-amt a { color: var(--gsd-navy); font-weight: 600; }
+.gsd-container .gsd-h-foot { margin-bottom: 0; }
+.gsd-container .gsd-h-amt {
+    text-align: center; font-size: .8em; color: var(--gsd-muted);
+    margin: 12px 0 0; padding-top: 12px; border-top: 1px dashed var(--gsd-line);
+}
+.gsd-container .gsd-h-amt b { color: var(--gsd-navy); }
+
 /* ---------- skeleton ตอนยังไม่มีข้อมูลจาก API ---------- */
 .gsd-container.gsd-loading .gsd-sk {
     color: transparent !important;
@@ -219,6 +298,12 @@
 @media (max-width: 400px) {
     .gsd-container .gsd-inputrow { gap: 7px; padding: 9px; }
     .gsd-container .gsd-inputrow input { flex-basis: 96px; width: 96px; }
+    /* ตารางรายวัน 5 คอลัมน์ — บีบ padding ให้วันที่ "พฤ. 12 พ.ย." อยู่บรรทัดเดียวได้ */
+    .gsd-container .gsd-h-table th { padding: 8px 5px 6px; font-size: .6em; }
+    .gsd-container .gsd-h-table td { padding: 8px 5px; font-size: .74em; }
+    .gsd-container .gsd-h-table th:first-child, .gsd-container .gsd-h-table td:first-child { padding-left: 8px; }
+    .gsd-container .gsd-h-table th:last-child, .gsd-container .gsd-h-table td:last-child { padding-right: 8px; }
+    .gsd-container .gsd-h-sum b { font-size: .9em; }
 }
 
 /* ---------- จอเล็กมาก (มือถือแคบ) ---------- */
@@ -260,4 +345,10 @@
     .gsd-container .gsd-custom { padding: 16px; }
     .gsd-container .gsd-custom h3 { font-size: .95em; }
     .gsd-container .gsd-chips button { font-size: .82em; padding: 8px 0; }
+    .gsd-container .gsd-tabs { margin-bottom: 22px; }
+    .gsd-container .gsd-tabs button { font-size: 1em; padding: 10px 6px; }
+    .gsd-container .gsd-h-title { font-size: 1.6em; }
+    .gsd-container .gsd-h-sub { font-size: .95em; }
+    .gsd-container .gsd-h-sum b { font-size: 1.1em; }
+    .gsd-container .gsd-h-sum small { font-size: .72em; }
 }
